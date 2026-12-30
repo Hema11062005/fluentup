@@ -10,8 +10,8 @@ import '../../models/user_preferences.dart';
 import '../../services/progress_service.dart';
 import '../../services/spaced_repetition_service.dart';
 
-import '../achievements/achievements_screen.dart';
-import '../analytics/speaking_analytics_screen.dart';
+import '../achievements/achievements_screen.dart' as achievements;
+import '../analytics/speaking_analytics_screen.dart' as analytics;
 import '../dictionary/dictionary_screen.dart';
 import '../practice/daily_review_screen.dart';
 import '../practice/flashcard_screen.dart';
@@ -72,7 +72,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // Opens Settings and passes the current preferences.
   Future<void> _openSettings() async {
     await Navigator.push(
       context,
@@ -219,7 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const SpeakingAnalyticsScreen(),
+        builder: (context) => const analytics.SpeakingAnalyticsScreen(),
       ),
     );
 
@@ -232,7 +231,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const AchievementsScreen(),
+        builder: (context) => const achievements.AchievementsScreen(),
       ),
     );
 
@@ -347,15 +346,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 24),
-
           _buildLanguageCard(language),
-
           const SizedBox(height: 22),
-
           _buildGoalCard(),
-
           const SizedBox(height: 26),
-
           const Text(
             'Continue Learning',
             style: TextStyle(
@@ -364,25 +358,20 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppTheme.primary,
             ),
           ),
-
           const SizedBox(height: 14),
-
           _buildDailyReviewCard(),
-
           _buildFeatureCard(
             icon: Icons.menu_book_rounded,
             title: 'Daily Vocabulary',
             description: 'Learn 10 useful English words every day.',
             onTap: () => _selectTab(1),
           ),
-
           _buildFeatureCard(
             icon: Icons.style_rounded,
             title: 'Vocabulary Flashcards',
             description: 'Revise words and test your memory.',
             onTap: _openFlashcards,
           ),
-
           _buildFeatureCard(
             icon: Icons.search_rounded,
             title: 'English Dictionary',
@@ -390,7 +379,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Search word meanings, examples and synonyms.',
             onTap: _openDictionary,
           ),
-
           _buildFeatureCard(
             icon: Icons.record_voice_over_rounded,
             title: 'Speaking Practice',
@@ -398,7 +386,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Improve your pronunciation and fluency.',
             onTap: () => _selectTab(2),
           ),
-
           _buildFeatureCard(
             icon: Icons.smart_toy_rounded,
             title: 'AI Interactor',
@@ -406,7 +393,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Chat with AI and improve your English communication.',
             onTap: _openAIInteractor,
           ),
-
           _buildFeatureCard(
             icon: Icons.analytics_rounded,
             title: 'Speaking Analytics',
@@ -414,7 +400,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Track your speaking sessions, words and progress.',
             onTap: _openSpeakingAnalytics,
           ),
-
           _buildFeatureCard(
             icon: Icons.emoji_events_rounded,
             title: 'Achievements & Badges',
@@ -422,9 +407,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Unlock badges and celebrate your English learning milestones.',
             onTap: _openAchievements,
           ),
-
           const SizedBox(height: 20),
-
           _buildChallengeCard(),
         ],
       ),
@@ -647,8 +630,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
                       'Daily Learning Goal',
@@ -794,8 +776,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Container(
                 padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
-                  color:
-                      AppTheme.secondary.withValues(alpha: 0.12),
+                  color: AppTheme.secondary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
@@ -927,14 +908,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 24),
-
           _buildFeatureCard(
             icon: Icons.style_rounded,
             title: 'Vocabulary Flashcards',
             description: 'Reveal meanings and test your memory.',
             onTap: _openFlashcards,
           ),
-
           _buildFeatureCard(
             icon: Icons.event_repeat_rounded,
             title: 'Daily Review',
@@ -942,7 +921,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Revise vocabulary that is due according to your learning schedule.',
             onTap: _openDailyReview,
           ),
-
           _buildFeatureCard(
             icon: Icons.record_voice_over_rounded,
             title: 'Pronunciation Practice',
@@ -950,14 +928,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Listen to English words and practise speaking.',
             onTap: _openPronunciationPractice,
           ),
-
           _buildFeatureCard(
             icon: Icons.quiz_rounded,
             title: 'Daily Vocabulary Quiz',
             description: 'Test your knowledge with quick questions.',
             onTap: _openQuiz,
           ),
-
           _buildFeatureCard(
             icon: Icons.edit_note_rounded,
             title: 'Sentence Making',
@@ -965,7 +941,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Create sentences using new English words.',
             onTap: _openSentencePractice,
           ),
-
           _buildFeatureCard(
             icon: Icons.mic_rounded,
             title: 'One-Minute Speaking',
@@ -973,7 +948,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Practise speaking on everyday topics.',
             onTap: _openOneMinuteSpeaking,
           ),
-
           _buildFeatureCard(
             icon: Icons.emoji_events_rounded,
             title: '30-Day Speaking Challenge',
@@ -981,7 +955,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Complete daily speaking tasks for 30 days.',
             onTap: _openSpeakingChallenge,
           ),
-
           _buildFeatureCard(
             icon: Icons.smart_toy_rounded,
             title: 'AI Interactor',
@@ -999,10 +972,9 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.preferences.languageCode,
     );
 
-    final level =
-        widget.preferences.learningMode == 'beginner'
-            ? 'Beginner'
-            : 'Advanced';
+    final level = widget.preferences.learningMode == 'beginner'
+        ? 'Beginner'
+        : 'Advanced';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -1088,17 +1060,6 @@ class _HomeScreenState extends State<HomeScreen> {
             fontSize: 16,
           ),
         ),
-      ),
-    );
-  }
-
-  void _showComingSoon(String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '$feature is coming in a future update.',
-        ),
-        behavior: SnackBarBehavior.floating,
       ),
     );
   }

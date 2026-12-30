@@ -1,6 +1,6 @@
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -29,11 +29,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _languageCode = 'ta';
 
   int _dailyGoal = 10;
+  int _studyMinutes = 10;
 
   TimeOfDay _reminderTime = const TimeOfDay(hour: 19, minute: 0);
 
   bool _notificationsEnabled = true;
   bool _soundEnabled = true;
+
   bool _isLoading = true;
   bool _isSaving = false;
   bool _isUpdatingNotifications = false;
@@ -42,19 +44,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-
-    _learningMode = widget.preferences.learningMode;
-    _languageCode = widget.preferences.languageCode;
-
     _loadSettings();
   }
 
   Future<void> _loadSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-
-      final reminderTime =
-          await NotificationService.getReminderTime();
+      final reminder = await NotificationService.getReminderTime();
 
       if (!mounted) return;
 
@@ -67,7 +63,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             prefs.getString(_languageKey) ??
             widget.preferences.languageCode;
 
-        _dailyGoal = prefs.getInt('daily_goal') ?? 10;
+        _dailyGoal = (prefs.getInt('daily_goal') ?? 10).clamp(5, 30);
+        _studyMinutes =
+            (prefs.getInt('daily_study_minutes') ?? 10).clamp(10, 30);
 
         _notificationsEnabled = kIsWeb
             ? false
@@ -76,44 +74,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _soundEnabled = prefs.getBool('sound_enabled') ?? true;
 
         _reminderTime = TimeOfDay(
-          hour: reminderTime.hour,
-          minute: reminderTime.minute,
+          hour: reminder.hour,
+          minute: reminder.minute,
         );
 
         _isLoading = false;
       });
     } catch (e) {
-      debugPrint('Error loading settings: $e');
+      debugPrint('Settings loading error: $e');
 
       if (!mounted) return;
 
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
     }
   }
 
   Future<void> _saveLearningPreferences() async {
     if (_isSaving) return;
 
-    setState(() {
-      _isSaving = true;
-    });
+    setState(() => _isSaving = true);
 
     try {
-      final updatedPreferences = UserPreferences(
+      final prefs = await SharedPreferences.getInstance();
+
+      await prefs.setString(_languageKey, _languageCode);
+      await prefs.setString(_learningModeKey, _learningMode);
+      await prefs.setInt('daily_goal', _dailyGoal);
+      await prefs.setInt('daily_study_minutes', _studyMinutes);
+
+      final updated = UserPreferences(
         languageCode: _languageCode,
         learningMode: _learningMode,
       );
 
-      await widget.onSavePreferences(updatedPreferences);
+      await widget.onSavePreferences(updated);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Learning preferences updated successfully.'),
-          behavior: SnackBarBehavior.floating,
+          content: Text('Learning preferences saved successfully.'),
         ),
       );
 
@@ -122,88 +122,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to save preferences: $e'),
-          behavior: SnackBarBehavior.floating,
-        ),
+        SnackBar(content: Text('Unable to save preferences: $e')),
       );
     } finally {
       if (mounted) {
-        setState(() {
-          _isSaving = false;
-        });
+        setState(() => _isSaving = false);
       }
     }
-  }
-
-  Future<void> _saveInt(String key, int value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(key, value);
-  }
-
-  Future<void> _saveBool(String key, bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(key, value);
-  }
-
-  String _formatReminderTime(TimeOfDay time) {
-    final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
-    final minute = time.minute.toString().padLeft(2, '0');
-    final period = time.period == DayPeriod.am ? 'AM' : 'PM';
-
-    return '$hour:$minute $period';
   }
 
   Future<void> _selectReminderTime() async {
     if (kIsWeb || _isSavingReminderTime) return;
 
-    final selectedTime = await showTimePicker(
+    final selected = await showTimePicker(
       context: context,
       initialTime: _reminderTime,
-      helpText: 'Select daily reminder time',
-      initialEntryMode: TimePickerEntryMode.dial,
+      helpText: 'Choose your daily learning reminder',
     );
 
-    if (selectedTime == null || !mounted) return;
+    if (selected == null || !mounted) return;
 
-    setState(() {
-      _isSavingReminderTime = true;
-    });
+    setState(() => _isSavingReminderTime = true);
 
     try {
       await NotificationService.setReminderTime(
-        hour: selectedTime.hour,
-        minute: selectedTime.minute,
+        hour: selected.hour,
+        minute: selected.minute,
       );
 
       if (!mounted) return;
 
-      setState(() {
-        _reminderTime = selectedTime;
-      });
+      setState(() => _reminderTime = selected);
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Daily reminder set to ${_formatReminderTime(selectedTime)}.',
+            'Reminder time set to ${selected.format(context)}.',
           ),
-          behavior: SnackBarBehavior.floating,
         ),
       );
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to update reminder time: $e'),
-          behavior: SnackBarBehavior.floating,
-        ),
+        SnackBar(content: Text('Unable to set reminder time: $e')),
       );
     } finally {
       if (mounted) {
-        setState(() {
-          _isSavingReminderTime = false;
-        });
+        setState(() => _isSavingReminderTime = false);
       }
     }
   }
@@ -211,53 +177,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _updateNotifications(bool enabled) async {
     if (kIsWeb || _isUpdatingNotifications) return;
 
-    setState(() {
-      _isUpdatingNotifications = true;
-    });
+    setState(() => _isUpdatingNotifications = true);
 
     try {
       await NotificationService.setNotificationsEnabled(enabled);
 
-      await _saveBool('notifications_enabled', enabled);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('notifications_enabled', enabled);
 
       if (!mounted) return;
 
-      setState(() {
-        _notificationsEnabled = enabled;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            enabled
-                ? 'Daily ${_formatReminderTime(_reminderTime)} learning reminder enabled!'
-                : 'Learning reminders disabled.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      setState(() => _notificationsEnabled = enabled);
     } catch (e) {
-      debugPrint('Notification setting error: $e');
-
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             enabled
-                ? 'Unable to enable notifications. Please check permission.'
-                : 'Unable to disable notifications: $e',
+                ? 'Notification permission is unavailable.'
+                : 'Unable to update notification settings.',
           ),
-          behavior: SnackBarBehavior.floating,
         ),
       );
     } finally {
       if (mounted) {
-        setState(() {
-          _isUpdatingNotifications = false;
-        });
+        setState(() => _isUpdatingNotifications = false);
       }
     }
+  }
+
+  Future<void> _updateSound(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('sound_enabled', enabled);
+
+    if (!mounted) return;
+
+    setState(() => _soundEnabled = enabled);
+  }
+
+  Future<void> _updateDailyGoal(double value) async {
+    final goal = value.round();
+
+    setState(() => _dailyGoal = goal);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('daily_goal', goal);
+  }
+
+  Future<void> _updateStudyMinutes(double value) async {
+    final minutes = value.round();
+
+    setState(() => _studyMinutes = minutes);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('daily_study_minutes', minutes);
   }
 
   Widget _sectionTitle(String title) {
@@ -266,7 +240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Text(
         title,
         style: const TextStyle(
-          fontSize: 16,
+          fontSize: 17,
           fontWeight: FontWeight.bold,
           color: AppTheme.primary,
         ),
@@ -274,21 +248,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _settingsCard({required Widget child}) {
-    return Material(
-      color: AppTheme.surface,
-      shape: RoundedRectangleBorder(
+  Widget _settingsCard(Widget child) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: AppTheme.border),
+        border: Border.all(color: AppTheme.border),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: double.infinity,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: child,
-        ),
-      ),
+      child: child,
     );
   }
 
@@ -301,18 +270,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         backgroundColor: AppTheme.background,
       ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: AppTheme.secondary,
-              ),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
                 _sectionTitle('Learning Preferences'),
-
                 _settingsCard(
-                  child: Column(
+                  Column(
                     children: [
                       DropdownButtonFormField<String>(
                         initialValue: _learningMode,
@@ -330,54 +294,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ],
                         onChanged: (value) {
-                          if (value == null) return;
-
-                          setState(() {
-                            _learningMode = value;
-                          });
+                          if (value != null) {
+                            setState(() => _learningMode = value);
+                          }
                         },
                       ),
-
                       const SizedBox(height: 18),
-
                       DropdownButtonFormField<String>(
                         initialValue: _languageCode,
                         decoration: const InputDecoration(
                           labelText: 'Native Language',
                         ),
                         items: const [
-                          DropdownMenuItem(
-                            value: 'ta',
-                            child: Text('Tamil'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'hi',
-                            child: Text('Hindi'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'te',
-                            child: Text('Telugu'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'ml',
-                            child: Text('Malayalam'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'kn',
-                            child: Text('Kannada'),
-                          ),
+                          DropdownMenuItem(value: 'ta', child: Text('Tamil')),
+                          DropdownMenuItem(value: 'hi', child: Text('Hindi')),
+                          DropdownMenuItem(value: 'te', child: Text('Telugu')),
+                          DropdownMenuItem(value: 'ml', child: Text('Malayalam')),
+                          DropdownMenuItem(value: 'kn', child: Text('Kannada')),
                         ],
                         onChanged: (value) {
-                          if (value == null) return;
-
-                          setState(() {
-                            _languageCode = value;
-                          });
+                          if (value != null) {
+                            setState(() => _languageCode = value);
+                          }
                         },
                       ),
-
                       const SizedBox(height: 20),
-
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
@@ -386,18 +327,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : _saveLearningPreferences,
                           icon: _isSaving
                               ? const SizedBox(
-                                  width: 18,
                                   height: 18,
+                                  width: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Icon(Icons.save_rounded),
+                              : const Icon(Icons.save),
                           label: Text(
-                            _isSaving
-                                ? 'Saving...'
-                                : 'Save Learning Preferences',
+                            _isSaving ? 'Saving...' : 'Save Preferences',
                           ),
                         ),
                       ),
@@ -405,18 +344,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
 
-                _sectionTitle('Daily Learning Goal'),
-
+                _sectionTitle('Daily Learning Goals'),
                 _settingsCard(
-                  child: Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '$_dailyGoal words per day',
+                        'Daily vocabulary: $_dailyGoal words',
                         style: const TextStyle(
-                          fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.primary,
                         ),
                       ),
                       Slider(
@@ -424,140 +360,123 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         min: 5,
                         max: 30,
                         divisions: 5,
-                        activeColor: AppTheme.secondary,
                         label: '$_dailyGoal',
+                        activeColor: AppTheme.secondary,
                         onChanged: (value) {
-                          setState(() {
-                            _dailyGoal = value.round();
-                          });
+                          setState(() => _dailyGoal = value.round());
                         },
-                        onChangeEnd: (value) {
-                          _saveInt('daily_goal', value.round());
+                        onChangeEnd: _updateDailyGoal,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Daily study time: $_studyMinutes minutes',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Slider(
+                        value: _studyMinutes.toDouble(),
+                        min: 10,
+                        max: 30,
+                        divisions: 4,
+                        label: '$_studyMinutes minutes',
+                        activeColor: AppTheme.secondary,
+                        onChanged: (value) {
+                          setState(() => _studyMinutes = value.round());
                         },
+                        onChangeEnd: _updateStudyMinutes,
                       ),
                     ],
                   ),
                 ),
 
-                _sectionTitle('App Preferences'),
-
+                _sectionTitle('Notifications and Sound'),
                 _settingsCard(
-                  child: Column(
+                  Column(
                     children: [
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Notifications'),
+                        title: const Text('Daily Notifications'),
                         subtitle: Text(
                           kIsWeb
-                              ? 'Available on Android devices'
-                              : _isUpdatingNotifications
-                                  ? 'Updating notification settings...'
-                                  : _notificationsEnabled
-                                      ? 'Daily reminder at ${_formatReminderTime(_reminderTime)}'
-                                      : 'Daily learning reminders are disabled',
+                              ? 'Available on Android'
+                              : _notificationsEnabled
+                                  ? 'Reminder at ${_reminderTime.format(context)}'
+                                  : 'Reminders disabled',
                         ),
                         value: _notificationsEnabled,
                         activeThumbColor: AppTheme.secondary,
-                        onChanged: (kIsWeb || _isUpdatingNotifications)
+                        onChanged: kIsWeb || _isUpdatingNotifications
                             ? null
                             : _updateNotifications,
                       ),
-
                       if (!kIsWeb) ...[
                         const Divider(),
-
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(
-                            Icons.access_time_rounded,
+                            Icons.access_time,
                             color: AppTheme.secondary,
                           ),
                           title: const Text('Reminder Time'),
-                          subtitle: Text(
-                            _formatReminderTime(_reminderTime),
-                          ),
+                          subtitle: Text(_reminderTime.format(context)),
                           trailing: _isSavingReminderTime
                               ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
+                                  height: 20,
+                                  width: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Icon(Icons.edit_rounded),
-                          enabled: !_isSavingReminderTime,
-                          onTap: _selectReminderTime,
+                              : const Icon(Icons.edit),
+                          onTap: _isSavingReminderTime
+                              ? null
+                              : _selectReminderTime,
                         ),
                       ],
-
                       const Divider(),
-
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Sound Effects'),
-                        subtitle: const Text(
-                          'Enable learning sound preferences',
-                        ),
+                        subtitle: const Text('Save your sound preference'),
                         value: _soundEnabled,
                         activeThumbColor: AppTheme.secondary,
-                        onChanged: (value) async {
-                          setState(() {
-                            _soundEnabled = value;
-                          });
-
-                          await _saveBool('sound_enabled', value);
-                        },
+                        onChanged: _updateSound,
                       ),
                     ],
                   ),
                 ),
 
-                _sectionTitle('About FluentUp'),
-
+                _sectionTitle('About'),
                 _settingsCard(
-                  child: const Column(
+                  const Column(
                     children: [
                       ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          Icons.school_rounded,
-                          color: AppTheme.secondary,
-                        ),
+                        leading: Icon(Icons.school),
                         title: Text('FluentUp'),
                         subtitle: Text(
-                          'English Vocabulary & Speaking Practice',
+                          'English Vocabulary and Speaking Practice',
                         ),
                       ),
-
                       Divider(),
-
                       ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          Icons.info_outline,
-                          color: AppTheme.secondary,
-                        ),
-                        title: Text('App Version'),
-                        subtitle: Text('Version 1.0.0'),
+                        leading: Icon(Icons.info_outline),
+                        title: Text('Version'),
+                        subtitle: Text('1.0.0'),
                       ),
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 30),
-
                 const Center(
                   child: Text(
                     'Learn Every Day. Speak With Confidence.',
-                    textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppTheme.textSecondary,
                       fontSize: 12,
                     ),
                   ),
                 ),
-
-                const SizedBox(height: 20),
               ],
             ),
     );

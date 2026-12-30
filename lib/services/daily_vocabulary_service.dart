@@ -7,7 +7,11 @@ import '../data/vocabulary_data.dart';
 import '../models/vocabulary/vocabulary_word.dart';
 
 class DailyVocabularyService {
-  static const int dailyWordLimit = 10;
+  static const int defaultDailyWordLimit = 10;
+  static const int minimumDailyWordLimit = 5;
+  static const int maximumDailyWordLimit = 30;
+
+  static const String _dailyGoalKey = 'daily_goal';
 
   static String _todayKey() {
     final now = DateTime.now();
@@ -29,6 +33,17 @@ class DailyVocabularyService {
     return 'fluentup_word_cursor_${level.toLowerCase()}';
   }
 
+  static Future<int> getDailyWordGoal() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final savedGoal = prefs.getInt(_dailyGoalKey) ??
+        defaultDailyWordLimit;
+
+    return savedGoal
+        .clamp(minimumDailyWordLimit, maximumDailyWordLimit)
+        .toInt();
+  }
+
   static Future<List<VocabularyWord>> getDailyWords(
     String level,
   ) async {
@@ -45,6 +60,7 @@ class DailyVocabularyService {
       return [];
     }
 
+    // Keep an already-created assignment unchanged for today.
     final savedAssignment = prefs.getStringList(
       _assignmentKey(normalizedLevel, today),
     );
@@ -77,10 +93,14 @@ class DailyVocabularyService {
         ) ??
         0;
 
-    if (wordOrder == null ||
-        wordOrder.length != allIds.length ||
-        !allIds.toSet().containsAll(wordOrder) ||
-        cursor >= wordOrder.length) {
+    final savedOrderIsValid = wordOrder != null &&
+        wordOrder.length == allIds.length &&
+        wordOrder.toSet().length == allIds.length &&
+        wordOrder.toSet().containsAll(allIds);
+
+    if (!savedOrderIsValid ||
+        cursor < 0 ||
+        cursor >= (wordOrder?.length ?? 0)) {
       wordOrder = List<String>.from(allIds);
       wordOrder.shuffle(Random());
 
@@ -92,10 +112,12 @@ class DailyVocabularyService {
       );
     }
 
+    final dailyGoal = await getDailyWordGoal();
+
     final remainingWords = wordOrder.length - cursor;
 
     final selectionCount = min(
-      dailyWordLimit,
+      dailyGoal,
       remainingWords,
     );
 

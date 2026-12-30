@@ -24,20 +24,28 @@ class QuizScreen extends StatefulWidget {
 }
 
 class _QuizScreenState extends State<QuizScreen> {
-  List<VocabularyWord> questions = [];
+  final Random _random = Random();
 
-  int currentQuestion = 0;
-  int score = 0;
-  int? selectedAnswer;
+  List<VocabularyWord> _questions = [];
+  List<String> _options = [];
 
-  bool answered = false;
-  bool isLoading = true;
-  bool activityRecorded = false;
-  bool isRecordingAnswer = false;
+  int _currentQuestion = 0;
+  int _score = 0;
+  int? _selectedAnswer;
 
-  String? errorMessage;
+  bool _answered = false;
+  bool _isLoading = true;
+  bool _isRecordingAnswer = false;
+  bool _activityRecorded = false;
 
-  List<String> currentOptions = [];
+  String? _errorMessage;
+
+  bool get _isCompleted =>
+      _questions.isNotEmpty &&
+      _currentQuestion >= _questions.length;
+
+  VocabularyWord get _currentWord =>
+      _questions[_currentQuestion];
 
   @override
   void initState() {
@@ -56,83 +64,117 @@ class _QuizScreenState extends State<QuizScreen> {
     }
   }
 
+  void _resetQuiz() {
+    _questions = [];
+    _options = [];
+    _currentQuestion = 0;
+    _score = 0;
+    _selectedAnswer = null;
+    _answered = false;
+    _isRecordingAnswer = false;
+    _activityRecorded = false;
+    _errorMessage = null;
+  }
+
   Future<void> _loadDailyQuiz() async {
-    if (mounted) {
-      setState(() {
-        isLoading = true;
-        errorMessage = null;
-      });
-    }
+    if (!mounted) return;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
-      final dailyWords = await DailyVocabularyService.getDailyWords(
+      final words = await DailyVocabularyService.getDailyWords(
         widget.learningMode,
       );
 
       if (!mounted) return;
 
+      if (words.isEmpty) {
+        setState(() {
+          _questions = [];
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final shuffledWords = List<VocabularyWord>.from(words)
+        ..shuffle(_random);
+
       setState(() {
-        questions = List<VocabularyWord>.from(dailyWords);
-        questions.shuffle(Random());
+        _questions = shuffledWords;
+        _currentQuestion = 0;
+        _score = 0;
+        _activityRecorded = false;
+        _isLoading = false;
 
-        currentQuestion = 0;
-        score = 0;
-        isLoading = false;
-        activityRecorded = false;
-
-        if (questions.isNotEmpty) {
-          _prepareOptions();
-        }
+        _prepareOptions();
       });
     } catch (error) {
+      debugPrint('Daily quiz loading error: $error');
+
       if (!mounted) return;
 
       setState(() {
-        errorMessage = 'Unable to load today\'s quiz.';
-        isLoading = false;
+        _errorMessage = 'Unable to load today\'s quiz.';
+        _isLoading = false;
       });
     }
   }
 
-  VocabularyWord get currentWord => questions[currentQuestion];
-
   void _prepareOptions() {
-    final correctMeaning = currentWord.meaning;
+    if (_questions.isEmpty ||
+        _currentQuestion >= _questions.length) {
+      _options = [];
+      return;
+    }
+
+    final correctMeaning = _currentWord.meaning;
 
     final otherMeanings = VocabularyData.dailyWords
-        .where((word) => word.id != currentWord.id)
-        .map((word) => word.meaning)
-        .where((meaning) => meaning != correctMeaning)
+        .where((word) => word.id != _currentWord.id)
+        .map((word) => word.meaning.trim())
+        .where(
+          (meaning) =>
+              meaning.isNotEmpty &&
+              meaning != correctMeaning.trim(),
+        )
         .toSet()
         .toList();
 
-    otherMeanings.shuffle(Random());
+    otherMeanings.shuffle(_random);
 
-    currentOptions = [
+    _options = [
       correctMeaning,
       ...otherMeanings.take(3),
     ];
 
-    currentOptions.shuffle(Random());
+    _options.shuffle(_random);
 
-    selectedAnswer = null;
-    answered = false;
-    isRecordingAnswer = false;
+    _selectedAnswer = null;
+    _answered = false;
+    _isRecordingAnswer = false;
   }
 
   Future<void> _selectAnswer(int index) async {
-    if (answered || isRecordingAnswer) return;
+    if (_answered ||
+        _isRecordingAnswer ||
+        index < 0 ||
+        index >= _options.length) {
+      return;
+    }
 
-    final isCorrect = currentOptions[index] == currentWord.meaning;
-    final wordId = currentWord.id;
+    final isCorrect = _options[index] == _currentWord.meaning;
+    final wordId = _currentWord.id;
 
     setState(() {
-      selectedAnswer = index;
-      answered = true;
-      isRecordingAnswer = true;
+      _selectedAnswer = index;
+      _answered = true;
+      _isRecordingAnswer = true;
 
       if (isCorrect) {
-        score++;
+        _score++;
       }
     });
 
@@ -142,27 +184,27 @@ class _QuizScreenState extends State<QuizScreen> {
         remembered: isCorrect,
       );
     } catch (error) {
-      debugPrint('Unable to record quiz vocabulary review: $error');
+      debugPrint('Unable to record quiz review: $error');
     } finally {
       if (mounted) {
         setState(() {
-          isRecordingAnswer = false;
+          _isRecordingAnswer = false;
         });
       }
     }
   }
 
   Future<void> _nextQuestion() async {
-    if (isRecordingAnswer) return;
+    if (_isRecordingAnswer || !_answered) return;
 
-    if (currentQuestion < questions.length - 1) {
+    if (_currentQuestion < _questions.length - 1) {
       setState(() {
-        currentQuestion++;
+        _currentQuestion++;
         _prepareOptions();
       });
     } else {
       setState(() {
-        currentQuestion = questions.length;
+        _currentQuestion = _questions.length;
       });
 
       await _recordQuizCompletion();
@@ -170,41 +212,38 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Future<void> _recordQuizCompletion() async {
-    if (activityRecorded) return;
+    if (_activityRecorded) return;
 
-    activityRecorded = true;
+    _activityRecorded = true;
 
     try {
       await ProgressService.recordActivity();
     } catch (error) {
-      debugPrint('Unable to record quiz activity: $error');
+      debugPrint('Unable to record quiz completion: $error');
     }
   }
 
-  void _resetQuiz() {
-    questions = [];
-    currentQuestion = 0;
-    score = 0;
-    selectedAnswer = null;
-    answered = false;
-    activityRecorded = false;
-    isRecordingAnswer = false;
-    currentOptions = [];
-  }
+  Future<void> _restartQuiz() async {
+    if (!mounted) return;
 
-  void _restartQuiz() {
     setState(() {
-      questions.shuffle(Random());
-
-      currentQuestion = 0;
-      score = 0;
-      selectedAnswer = null;
-      answered = false;
-      activityRecorded = false;
-      isRecordingAnswer = false;
-
+      _questions.shuffle(_random);
+      _currentQuestion = 0;
+      _score = 0;
+      _activityRecorded = false;
       _prepareOptions();
     });
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -222,7 +261,7 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildBody() {
-    if (isLoading) {
+    if (_isLoading) {
       return const Center(
         child: CircularProgressIndicator(
           color: AppTheme.secondary,
@@ -230,57 +269,100 @@ class _QuizScreenState extends State<QuizScreen> {
       );
     }
 
-    if (errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                size: 55,
-                color: AppTheme.textSecondary,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                errorMessage!,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: _loadDailyQuiz,
-                child: const Text('Try Again'),
-              ),
-            ],
-          ),
+    if (_errorMessage != null) {
+      return _buildErrorState();
+    }
+
+    if (_questions.isEmpty) {
+      return _buildEmptyState();
+    }
+
+    if (_isCompleted) {
+      return _buildResultScreen();
+    }
+
+    return _buildQuestionScreen();
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 55,
+              color: AppTheme.textSecondary,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              _errorMessage!,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: _loadDailyQuiz,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try Again'),
+            ),
+          ],
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    if (questions.isEmpty) {
-      return const Center(
-        child: Text('No quiz questions available for this level.'),
-      );
-    }
-
-    final isCompleted = currentQuestion >= questions.length;
-
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: isCompleted
-          ? _buildResultScreen()
-          : _buildQuestionScreen(),
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.quiz_rounded,
+              size: 65,
+              color: AppTheme.secondary,
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'No Quiz Questions Available',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Your daily vocabulary words will appear here when available.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppTheme.textSecondary,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton.icon(
+              onPressed: _loadDailyQuiz,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Refresh'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildQuestionScreen() {
-    final word = currentWord;
-    final progress = (currentQuestion + 1) / questions.length;
+    final word = _currentWord;
+    final progress =
+        (_currentQuestion + 1) / _questions.length;
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -300,17 +382,18 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
           ),
           const SizedBox(height: 24),
+
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Question ${currentQuestion + 1} of ${questions.length}',
+                'Question ${_currentQuestion + 1} of ${_questions.length}',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                 ),
               ),
               Text(
-                'Score: $score',
+                'Score: $_score',
                 style: const TextStyle(
                   color: AppTheme.secondary,
                   fontWeight: FontWeight.bold,
@@ -318,7 +401,9 @@ class _QuizScreenState extends State<QuizScreen> {
               ),
             ],
           ),
+
           const SizedBox(height: 12),
+
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: LinearProgressIndicator(
@@ -328,47 +413,13 @@ class _QuizScreenState extends State<QuizScreen> {
               color: AppTheme.secondary,
             ),
           ),
+
           const SizedBox(height: 28),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: AppTheme.border),
-            ),
-            child: Column(
-              children: [
-                const Text(
-                  'WHAT IS THE MEANING OF',
-                  style: TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 11,
-                    letterSpacing: 1.2,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 15),
-                Text(
-                  word.word,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppTheme.primary,
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  word.pronunciation,
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
+
+          _buildQuestionCard(word),
+
           const SizedBox(height: 24),
+
           const Text(
             'Select your answer',
             style: TextStyle(
@@ -377,20 +428,25 @@ class _QuizScreenState extends State<QuizScreen> {
               color: AppTheme.primary,
             ),
           ),
+
           const SizedBox(height: 12),
+
           ...List.generate(
-            currentOptions.length,
-            (index) => _buildOption(index),
+            _options.length,
+            _buildOption,
           ),
-          if (answered) ...[
-            const SizedBox(height: 8),
+
+          if (_answered) ...[
+            const SizedBox(height: 12),
             _buildFeedback(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: isRecordingAnswer ? null : _nextQuestion,
-                child: isRecordingAnswer
+                onPressed: _isRecordingAnswer
+                    ? null
+                    : _nextQuestion,
+                child: _isRecordingAnswer
                     ? const SizedBox(
                         width: 20,
                         height: 20,
@@ -400,7 +456,7 @@ class _QuizScreenState extends State<QuizScreen> {
                         ),
                       )
                     : Text(
-                        currentQuestion == questions.length - 1
+                        _currentQuestion == _questions.length - 1
                             ? 'View Results'
                             : 'Next Question',
                       ),
@@ -412,17 +468,61 @@ class _QuizScreenState extends State<QuizScreen> {
     );
   }
 
+  Widget _buildQuestionCard(VocabularyWord word) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        children: [
+          const Text(
+            'WHAT IS THE MEANING OF',
+            style: TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 11,
+              letterSpacing: 1.2,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 15),
+          Text(
+            word.word,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppTheme.primary,
+              fontSize: 30,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            word.pronunciation,
+            style: const TextStyle(
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildOption(int index) {
-    final isSelected = selectedAnswer == index;
-    final isCorrect = currentOptions[index] == currentWord.meaning;
+    final option = _options[index];
+    final isSelected = _selectedAnswer == index;
+    final isCorrect = option == _currentWord.meaning;
 
     Color borderColor = AppTheme.border;
-    Color backgroundColor = Colors.white;
+    Color backgroundColor = AppTheme.surface;
 
-    if (answered && isCorrect) {
+    if (_answered && isCorrect) {
       borderColor = AppTheme.secondary;
-      backgroundColor = AppTheme.secondary.withValues(alpha: 0.09);
-    } else if (answered && isSelected && !isCorrect) {
+      backgroundColor =
+          AppTheme.secondary.withValues(alpha: 0.09);
+    } else if (_answered && isSelected && !isCorrect) {
       borderColor = Colors.red;
       backgroundColor = Colors.red.withValues(alpha: 0.06);
     }
@@ -430,7 +530,9 @@ class _QuizScreenState extends State<QuizScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: InkWell(
-        onTap: () => _selectAnswer(index),
+        onTap: _answered || _isRecordingAnswer
+            ? null
+            : () => _selectAnswer(index),
         borderRadius: BorderRadius.circular(15),
         child: Container(
           width: double.infinity,
@@ -460,19 +562,19 @@ class _QuizScreenState extends State<QuizScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  currentOptions[index],
+                  option,
                   style: const TextStyle(
                     fontSize: 13,
                     color: AppTheme.textPrimary,
                   ),
                 ),
               ),
-              if (answered && isCorrect)
+              if (_answered && isCorrect)
                 const Icon(
                   Icons.check_circle,
                   color: AppTheme.secondary,
                 ),
-              if (answered && isSelected && !isCorrect)
+              if (_answered && isSelected && !isCorrect)
                 const Icon(
                   Icons.cancel,
                   color: Colors.red,
@@ -486,15 +588,14 @@ class _QuizScreenState extends State<QuizScreen> {
 
   Widget _buildFeedback() {
     final isCorrect =
-        currentOptions[selectedAnswer!] == currentWord.meaning;
+        _options[_selectedAnswer!] == _currentWord.meaning;
 
-    final explanation =
-        currentWord.translations[widget.languageCode] ??
-            currentWord.meaning;
+    final translation =
+        _currentWord.translations[widget.languageCode];
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: isCorrect
             ? AppTheme.secondary.withValues(alpha: 0.09)
@@ -508,23 +609,37 @@ class _QuizScreenState extends State<QuizScreen> {
             isCorrect ? 'Correct Answer!' : 'Not Quite!',
             style: TextStyle(
               fontWeight: FontWeight.bold,
-              color: isCorrect ? AppTheme.secondary : Colors.orange,
+              color: isCorrect
+                  ? AppTheme.secondary
+                  : Colors.orange,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           Text(
-            'English meaning: ${currentWord.meaning}',
+            'Meaning: ${_currentWord.meaning}',
             style: const TextStyle(
               fontSize: 13,
               color: AppTheme.textPrimary,
             ),
           ),
-          const SizedBox(height: 5),
+          if (translation != null &&
+              translation.isNotEmpty) ...[
+            const SizedBox(height: 7),
+            Text(
+              'Your language: $translation',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
           Text(
-            'Explanation: $explanation',
+            'Example: ${_currentWord.example}',
             style: const TextStyle(
               fontSize: 13,
-              color: AppTheme.textSecondary,
+              color: AppTheme.textPrimary,
+              height: 1.4,
             ),
           ),
         ],
@@ -533,20 +648,18 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildResultScreen() {
-    final percentage = (score / questions.length * 100).round();
+    final percentage =
+        (_score / _questions.length * 100).round();
 
-    String message;
-
-    if (percentage >= 80) {
-      message = 'Excellent work! Keep it up.';
-    } else if (percentage >= 50) {
-      message = 'Good effort! Keep practising.';
-    } else {
-      message = 'Keep learning. You will improve!';
-    }
+    final message = percentage >= 80
+        ? 'Excellent work! Keep it up.'
+        : percentage >= 50
+            ? 'Good effort! Keep practising.'
+            : 'Keep learning. You will improve!';
 
     return Center(
       child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -575,7 +688,7 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              '$score correct out of ${questions.length} questions',
+              '$_score correct out of ${_questions.length} questions',
               style: const TextStyle(
                 color: AppTheme.textSecondary,
                 fontSize: 15,
@@ -593,9 +706,10 @@ class _QuizScreenState extends State<QuizScreen> {
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
+              child: ElevatedButton.icon(
                 onPressed: _restartQuiz,
-                child: const Text('Try Again'),
+                icon: const Icon(Icons.replay_rounded),
+                label: const Text('Try Again'),
               ),
             ),
             const SizedBox(height: 12),

@@ -25,6 +25,8 @@ class OneMinuteSpeakingScreen extends StatefulWidget {
 
 class _OneMinuteSpeakingScreenState
     extends State<OneMinuteSpeakingScreen> {
+  static const int _sessionDuration = 60;
+
   final stt.SpeechToText _speech = stt.SpeechToText();
   final SpeakingAnalysisService _analysisService =
       SpeakingAnalysisService();
@@ -40,10 +42,15 @@ class _OneMinuteSpeakingScreenState
     'Why Communication Skills Matter',
     'My Dream Job',
     'How to Stay Motivated',
+    'The Importance of Reading',
+    'A Memorable Day in My Life',
+    'My Favourite Technology',
+    'How I Handle Challenges',
+    'My Future Plans',
   ];
 
   int _currentTopicIndex = 0;
-  int _remainingSeconds = 60;
+  int _remainingSeconds = _sessionDuration;
   int _wordCount = 0;
   int _speakingDuration = 0;
 
@@ -51,10 +58,9 @@ class _OneMinuteSpeakingScreenState
   bool _isListening = false;
   bool _isSessionActive = false;
   bool _isFinished = false;
-  bool _activityRecorded = false;
-  bool _isFinishing = false;
-
   bool _isAnalyzing = false;
+  bool _isFinishing = false;
+  bool _activityRecorded = false;
 
   String _recognizedText = '';
   String _errorMessage = '';
@@ -65,28 +71,29 @@ class _OneMinuteSpeakingScreenState
 
   String get _currentTopic => _topics[_currentTopicIndex];
 
-  int get _elapsedSeconds => 60 - _remainingSeconds;
+  int get _elapsedSeconds =>
+      (_sessionDuration - _remainingSeconds).clamp(0, _sessionDuration);
 
   int get _wordsPerMinute {
-    if (_speakingDuration == 0) return 0;
+    if (_speakingDuration <= 0) return 0;
 
     return ((_wordCount * 60) / _speakingDuration).round();
   }
 
   String get _paceFeedback {
-    if (_wordsPerMinute == 0) {
-      return 'Start speaking to calculate your pace.';
+    if (_wordCount == 0) {
+      return 'No speech was recognised. Try speaking in complete sentences.';
     }
 
     if (_wordsPerMinute < 80) {
-      return 'Your speaking pace is a little slow. Try speaking naturally.';
+      return 'Your pace is a little slow. Try speaking naturally and confidently.';
     }
 
     if (_wordsPerMinute <= 150) {
       return 'Good speaking pace! Keep practising.';
     }
 
-    return 'You are speaking quite fast. Try to speak clearly.';
+    return 'You are speaking quite fast. Slow down and pronounce words clearly.';
   }
 
   String get _performanceMessage {
@@ -95,11 +102,11 @@ class _OneMinuteSpeakingScreenState
     }
 
     if (_wordCount < 30) {
-      return 'Good start! Try adding more details.';
+      return 'Good start! Try adding more details and examples.';
     }
 
     if (_wordCount < 70) {
-      return 'Nice effort! Keep building your ideas.';
+      return 'Nice effort! Keep developing your ideas.';
     }
 
     return 'Excellent effort! You expressed many ideas.';
@@ -140,26 +147,31 @@ class _OneMinuteSpeakingScreenState
       if (!mounted) return;
 
       setState(() {
-        _errorMessage = 'Unable to initialize speech recognition: $error';
+        _speechAvailable = false;
+        _errorMessage =
+            'Unable to initialize speech recognition. Check microphone permission.';
       });
     }
   }
 
   Future<void> _startSpeaking() async {
+    if (_isSessionActive || _isFinishing || _isAnalyzing) return;
+
     if (!_speechAvailable) {
-      setState(() {
-        _errorMessage =
-            'Speech recognition is unavailable. Please check microphone permission.';
-      });
-      return;
+      await _initializeSpeech();
     }
 
-    if (_isSessionActive || _isFinishing) return;
+    if (!_speechAvailable || !mounted) {
+      _showMessage(
+        'Speech recognition is unavailable. Please check microphone permission.',
+      );
+      return;
+    }
 
     _timer?.cancel();
 
     setState(() {
-      _remainingSeconds = 60;
+      _remainingSeconds = _sessionDuration;
       _wordCount = 0;
       _speakingDuration = 0;
       _recognizedText = '';
@@ -170,24 +182,29 @@ class _OneMinuteSpeakingScreenState
       _isSessionActive = true;
       _isFinished = false;
       _activityRecorded = false;
-      _isListening = true;
+      _isListening = false;
     });
+
+    _startCountdown();
 
     try {
       await _speech.listen(
         onResult: (result) {
-          if (!mounted) return;
+          if (!mounted || !_isSessionActive) return;
+
+          final transcript = result.recognizedWords.trim();
 
           setState(() {
-            _recognizedText = result.recognizedWords;
-            _wordCount = _recognizedText
-                .trim()
-                .split(RegExp(r'\s+'))
-                .where((word) => word.isNotEmpty)
-                .length;
+            _recognizedText = transcript;
+            _wordCount = transcript.isEmpty
+                ? 0
+                : transcript
+                    .split(RegExp(r'\s+'))
+                    .where((word) => word.isNotEmpty)
+                    .length;
           });
         },
-        listenFor: const Duration(seconds: 60),
+        listenFor: const Duration(seconds: _sessionDuration),
         pauseFor: const Duration(seconds: 5),
         partialResults: true,
         cancelOnError: true,
@@ -197,27 +214,15 @@ class _OneMinuteSpeakingScreenState
         ),
       );
 
-      _timer = Timer.periodic(
-        const Duration(seconds: 1),
-        (timer) {
-          if (!mounted || !_isSessionActive) {
-            timer.cancel();
-            return;
-          }
+      if (!mounted) return;
 
-          if (_remainingSeconds > 0) {
-            setState(() {
-              _remainingSeconds--;
-              _speakingDuration = _elapsedSeconds;
-            });
-          } else {
-            timer.cancel();
-            _finishSpeaking();
-          }
-        },
-      );
+      setState(() {
+        _isListening = _speech.isListening;
+      });
     } catch (error) {
       if (!mounted) return;
+
+      _timer?.cancel();
 
       setState(() {
         _isSessionActive = false;
@@ -227,22 +232,53 @@ class _OneMinuteSpeakingScreenState
     }
   }
 
+  void _startCountdown() {
+    _timer?.cancel();
+
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (timer) {
+        if (!mounted || !_isSessionActive) {
+          timer.cancel();
+          return;
+        }
+
+        if (_remainingSeconds <= 1) {
+          timer.cancel();
+          setState(() {
+            _remainingSeconds = 0;
+            _speakingDuration = _sessionDuration;
+          });
+          _finishSpeaking();
+          return;
+        }
+
+        setState(() {
+          _remainingSeconds--;
+          _speakingDuration = _elapsedSeconds;
+        });
+      },
+    );
+  }
+
   Future<void> _finishSpeaking() async {
     if (_isFinishing || !_isSessionActive) return;
 
     _isFinishing = true;
-
     _timer?.cancel();
 
     final elapsedSeconds = _elapsedSeconds;
 
     try {
       await _speech.stop();
-    } catch (_) {
-      // Continue finishing even if speech recognition cannot stop.
+    } catch (error) {
+      debugPrint('Speech stop error: $error');
     }
 
-    if (!mounted) return;
+    if (!mounted) {
+      _isFinishing = false;
+      return;
+    }
 
     setState(() {
       _isSessionActive = false;
@@ -251,37 +287,41 @@ class _OneMinuteSpeakingScreenState
       _speakingDuration = elapsedSeconds;
     });
 
-    if (!_activityRecorded &&
-        (_wordCount > 0 || elapsedSeconds > 0)) {
-      try {
-        await ProgressService.recordSpeakingSession(
-          wordsSpoken: _wordCount,
-          durationSeconds: elapsedSeconds,
-        );
-
-        await ProgressService.recordActivity();
-
-        _activityRecorded = true;
-      } catch (error) {
-        if (mounted) {
-          setState(() {
-            _errorMessage =
-                'Could not save local progress: $error';
-          });
-        }
-      }
-    }
+    await _saveSpeakingProgress(elapsedSeconds);
 
     _isFinishing = false;
 
     if (!mounted) return;
 
     if (_recognizedText.trim().isNotEmpty) {
-      _runAIAnalysis();
+      await _runAIAnalysis();
     } else {
       setState(() {
         _analysisError =
-            'No speech transcript was captured. Try speaking again.';
+            'No speech transcript was captured. Try another session.';
+      });
+    }
+  }
+
+  Future<void> _saveSpeakingProgress(int durationSeconds) async {
+    if (_activityRecorded || durationSeconds <= 0) return;
+
+    try {
+      await ProgressService.recordSpeakingSession(
+        wordsSpoken: _wordCount,
+        durationSeconds: durationSeconds,
+      );
+
+      await ProgressService.recordActivity();
+
+      _activityRecorded = true;
+    } catch (error) {
+      debugPrint('Speaking progress save error: $error');
+
+      if (!mounted) return;
+
+      setState(() {
+        _errorMessage = 'Could not save your speaking progress.';
       });
     }
   }
@@ -315,20 +355,21 @@ class _OneMinuteSpeakingScreenState
       if (!mounted) return;
 
       setState(() {
-        _analysisError = error.toString();
+        _analysisError =
+            'Speaking Coach is temporarily unavailable. Please try again.';
         _isAnalyzing = false;
       });
+
+      debugPrint('AI speaking analysis error: $error');
     }
   }
 
   Future<void> _nextTopic() async {
-    if (_isSessionActive) {
-      _timer?.cancel();
+    if (_isSessionActive || _isFinishing || _isAnalyzing) return;
 
-      try {
-        await _speech.cancel();
-      } catch (_) {}
-    }
+    try {
+      await _speech.cancel();
+    } catch (_) {}
 
     if (!mounted) return;
 
@@ -336,22 +377,49 @@ class _OneMinuteSpeakingScreenState
       _currentTopicIndex =
           (_currentTopicIndex + 1) % _topics.length;
 
-      _remainingSeconds = 60;
-      _wordCount = 0;
-      _speakingDuration = 0;
-
-      _recognizedText = '';
-      _errorMessage = '';
-      _aiAnalysis = '';
-      _analysisError = '';
-
-      _isAnalyzing = false;
-      _isListening = false;
-      _isSessionActive = false;
-      _isFinished = false;
-      _activityRecorded = false;
-      _isFinishing = false;
+      _resetSessionState();
     });
+  }
+
+  void _resetSessionState() {
+    _remainingSeconds = _sessionDuration;
+    _wordCount = 0;
+    _speakingDuration = 0;
+
+    _recognizedText = '';
+    _errorMessage = '';
+    _aiAnalysis = '';
+    _analysisError = '';
+
+    _isAnalyzing = false;
+    _isListening = false;
+    _isSessionActive = false;
+    _isFinished = false;
+    _activityRecorded = false;
+    _isFinishing = false;
+  }
+
+  Future<void> _tryAgain() async {
+    if (_isAnalyzing || _isFinishing) return;
+
+    try {
+      await _speech.cancel();
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    setState(_resetSessionState);
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Widget _buildResultStat(
@@ -365,9 +433,7 @@ class _OneMinuteSpeakingScreenState
         decoration: BoxDecoration(
           color: AppTheme.secondary,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: AppTheme.border,
-          ),
+          border: Border.all(color: AppTheme.border),
         ),
         child: Column(
           children: [
@@ -379,7 +445,7 @@ class _OneMinuteSpeakingScreenState
             const SizedBox(height: 8),
             Text(
               value,
-              style: TextStyle(
+              style: const TextStyle(
                 color: AppTheme.textPrimary,
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -389,7 +455,7 @@ class _OneMinuteSpeakingScreenState
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 color: AppTheme.textSecondary,
                 fontSize: 12,
               ),
@@ -401,40 +467,15 @@ class _OneMinuteSpeakingScreenState
   }
 
   Widget _buildFeedbackCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.secondary,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
-      ),
+    return _informationCard(
+      icon: Icons.lightbulb_outline,
+      title: 'Speaking Feedback',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.lightbulb_outline,
-                color: AppTheme.primary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Speaking Feedback',
-                style: TextStyle(
-                  color: AppTheme.textPrimary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
           Text(
             _performanceMessage,
-            style: TextStyle(
+            style: const TextStyle(
               color: AppTheme.textPrimary,
               fontSize: 14,
             ),
@@ -442,7 +483,7 @@ class _OneMinuteSpeakingScreenState
           const SizedBox(height: 10),
           Text(
             _paceFeedback,
-            style: TextStyle(
+            style: const TextStyle(
               color: AppTheme.textSecondary,
               fontSize: 13,
             ),
@@ -453,103 +494,50 @@ class _OneMinuteSpeakingScreenState
   }
 
   Widget _buildTranscriptCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.secondary,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.border,
+    return _informationCard(
+      icon: Icons.article_outlined,
+      title: 'Your Transcript',
+      child: SelectableText(
+        _recognizedText.isEmpty
+            ? 'No speech was recognised.'
+            : _recognizedText,
+        style: const TextStyle(
+          color: AppTheme.textSecondary,
+          fontSize: 14,
+          height: 1.6,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.article_outlined,
-                color: AppTheme.primary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Your Transcript',
-                style: TextStyle(
-                  color: AppTheme.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _recognizedText.isEmpty
-                ? 'No speech was recognized.'
-                : _recognizedText,
-            style: TextStyle(
-              color: AppTheme.textSecondary,
-              fontSize: 14,
-              height: 1.6,
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _buildAIAnalysisCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.secondary,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.primary,
-          width: 1.2,
-        ),
-      ),
+    return _informationCard(
+      icon: Icons.auto_awesome,
+      title: 'AI Speaking Coach',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.auto_awesome,
-                color: AppTheme.primary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'AI Speaking Coach',
-                  style: TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                  ),
-                ),
-              ),
-              if (_isAnalyzing)
-                const SizedBox(
+          if (_isAnalyzing)
+            const Row(
+              children: [
+                SizedBox(
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          if (_isAnalyzing)
-            Text(
-              'Gemini is analysing your speaking transcript. Please wait...',
-              style: TextStyle(
-                color: AppTheme.textSecondary,
-                height: 1.5,
-              ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Gemini is analysing your speaking transcript...',
+                    style: TextStyle(
+                      color: AppTheme.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ],
             )
           else if (_analysisError.isNotEmpty)
             Column(
@@ -573,21 +561,203 @@ class _OneMinuteSpeakingScreenState
           else if (_aiAnalysis.isNotEmpty)
             SelectableText(
               _aiAnalysis,
-              style: TextStyle(
+              style: const TextStyle(
                 color: AppTheme.textPrimary,
                 fontSize: 14,
                 height: 1.6,
               ),
             )
           else
-            Text(
-              'AI analysis is not available yet.',
+            const Text(
+              'AI analysis will appear here after your speaking session.',
               style: TextStyle(
                 color: AppTheme.textSecondary,
               ),
             ),
         ],
       ),
+    );
+  }
+
+  Widget _informationCard({
+    required IconData icon,
+    required String title,
+    required Widget child,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.secondary,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: AppTheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimer() {
+    return Center(
+      child: SizedBox(
+        width: 175,
+        height: 175,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: 175,
+              height: 175,
+              child: CircularProgressIndicator(
+                value: _remainingSeconds / _sessionDuration,
+                strokeWidth: 9,
+                backgroundColor: AppTheme.border,
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  AppTheme.primary,
+                ),
+              ),
+            ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '$_remainingSeconds',
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 48,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const Text(
+                  'SECONDS LEFT',
+                  style: TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 11,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildControls() {
+    return Row(
+      children: [
+        Expanded(
+          child: ElevatedButton.icon(
+            onPressed: _isFinishing
+                ? null
+                : (_isSessionActive
+                    ? _finishSpeaking
+                    : _isAnalyzing
+                        ? null
+                        : _startSpeaking),
+            icon: Icon(
+              _isSessionActive ? Icons.stop : Icons.mic,
+            ),
+            label: Text(
+              _isFinishing
+                  ? 'Finishing...'
+                  : _isSessionActive
+                      ? 'Finish Speaking'
+                      : _isFinished
+                          ? 'New Session'
+                          : 'Start Speaking',
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 15),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        OutlinedButton.icon(
+          onPressed: _isSessionActive ||
+                  _isFinishing ||
+                  _isAnalyzing
+              ? null
+              : _nextTopic,
+          icon: const Icon(Icons.skip_next),
+          label: const Text('Next'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.primary,
+            padding: const EdgeInsets.symmetric(vertical: 15),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildResults() {
+    if (!_isFinished) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            _buildResultStat(
+              'Words',
+              '$_wordCount',
+              Icons.text_fields,
+            ),
+            const SizedBox(width: 10),
+            _buildResultStat(
+              'Duration',
+              '${_speakingDuration}s',
+              Icons.timer_outlined,
+            ),
+            const SizedBox(width: 10),
+            _buildResultStat(
+              'WPM',
+              '$_wordsPerMinute',
+              Icons.speed,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _buildFeedbackCard(),
+        const SizedBox(height: 18),
+        _buildAIAnalysisCard(),
+        const SizedBox(height: 18),
+        _buildTranscriptCard(),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _isAnalyzing ? null : _tryAgain,
+            icon: const Icon(Icons.replay),
+            label: const Text('Practise Again'),
+          ),
+        ),
+      ],
     );
   }
 
@@ -608,250 +778,115 @@ class _OneMinuteSpeakingScreenState
         elevation: 0,
         title: const Text('One-Minute Speaking'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: AppTheme.secondary,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: AppTheme.border,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppTheme.secondary,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppTheme.border),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'TODAY’S SPEAKING TOPIC',
-                    style: TextStyle(
-                      color: AppTheme.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _currentTopic,
-                    style: TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Speak about this topic for one minute. Express your thoughts in English.',
-                    style: TextStyle(
-                      color: AppTheme.textSecondary,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            Center(
-              child: SizedBox(
-                width: 170,
-                height: 170,
-                child: Stack(
-                  alignment: Alignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 170,
-                      height: 170,
-                      child: CircularProgressIndicator(
-                        value: _remainingSeconds / 60,
-                        strokeWidth: 9,
-                        backgroundColor: AppTheme.border,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          AppTheme.primary,
-                        ),
+                    const Text(
+                      'TODAY’S SPEAKING TOPIC',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.2,
                       ),
                     ),
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '$_remainingSeconds',
-                          style: TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 48,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'SECONDS LEFT',
-                          style: TextStyle(
-                            color: AppTheme.textSecondary,
-                            fontSize: 11,
-                            letterSpacing: 1,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 10),
+                    Text(
+                      _currentTopic,
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Speak about this topic for one minute. Express your thoughts in English.',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        height: 1.5,
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
-
-            const SizedBox(height: 20),
-
-            Center(
-              child: Text(
-                _isSessionActive
-                    ? (_isListening
-                        ? 'Listening... Speak now!'
-                        : 'Waiting for speech...')
-                    : (_isFinished
-                        ? 'Speaking session completed'
-                        : 'Ready to begin'),
-                style: TextStyle(
-                  color: AppTheme.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isFinishing
-                        ? null
-                        : (_isSessionActive
-                            ? _finishSpeaking
-                            : _startSpeaking),
-                    icon: Icon(
-                      _isSessionActive
-                          ? Icons.stop
-                          : Icons.mic,
-                    ),
-                    label: Text(
-                      _isFinishing
-                          ? 'Finishing...'
-                          : (_isSessionActive
-                              ? 'Finish'
-                              : 'Start Speaking'),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 15,
-                      ),
-                    ),
+              const SizedBox(height: 24),
+              _buildTimer(),
+              const SizedBox(height: 20),
+              Center(
+                child: Text(
+                  _isSessionActive
+                      ? (_isListening
+                          ? 'Listening... Speak now!'
+                          : 'Session running. Waiting for speech...')
+                      : _isFinished
+                          ? 'Speaking session completed'
+                          : 'Ready to begin',
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 10),
-                OutlinedButton.icon(
-                  onPressed: _isFinishing
-                      ? null
-                      : _nextTopic,
-                  icon: const Icon(Icons.skip_next),
-                  label: const Text('Next'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.primary,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 15,
-                    ),
+              ),
+              const SizedBox(height: 20),
+              _buildControls(),
+              if (_errorMessage.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage,
+                  style: const TextStyle(
+                    color: Colors.redAccent,
                   ),
                 ),
               ],
-            ),
-
-            if (_errorMessage.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                _errorMessage,
-                style: const TextStyle(
-                  color: Colors.redAccent,
+              _buildResults(),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTheme.secondary,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.tips_and_updates_outlined,
+                      color: AppTheme.primary,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Tip: Speak naturally, organise your thoughts, and use complete sentences. Focus on expressing your ideas clearly.',
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          height: 1.5,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
-
-            if (_isFinished) ...[
-              const SizedBox(height: 24),
-
-              Row(
-                children: [
-                  _buildResultStat(
-                    'Words',
-                    '$_wordCount',
-                    Icons.text_fields,
-                  ),
-                  const SizedBox(width: 10),
-                  _buildResultStat(
-                    'Duration',
-                    '${_speakingDuration}s',
-                    Icons.timer_outlined,
-                  ),
-                  const SizedBox(width: 10),
-                  _buildResultStat(
-                    'WPM',
-                    '$_wordsPerMinute',
-                    Icons.speed,
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 18),
-
-              _buildFeedbackCard(),
-
-              const SizedBox(height: 18),
-
-              _buildAIAnalysisCard(),
-
-              const SizedBox(height: 18),
-
-              _buildTranscriptCard(),
-            ],
-
-            const SizedBox(height: 24),
-
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.secondary,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.tips_and_updates_outlined,
-                    color: AppTheme.primary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Tip: Speak naturally, organise your thoughts, and use complete sentences. Focus on expressing your ideas clearly.',
-                      style: TextStyle(
-                        color: AppTheme.textSecondary,
-                        height: 1.5,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
-

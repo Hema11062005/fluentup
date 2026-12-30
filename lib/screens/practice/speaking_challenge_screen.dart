@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -36,14 +37,28 @@ class _SpeakingChallengeScreenState
   }
 
   Future<void> _loadProgress() async {
-    final days = await SpeakingChallengeService.getCompletedDays();
+    try {
+      final days = await SpeakingChallengeService.getCompletedDays();
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      _completedDays = days;
-      _isLoading = false;
-    });
+      setState(() {
+        _completedDays = days;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to load challenge progress.'),
+        ),
+      );
+    }
   }
 
   Future<void> _toggleDay(int day) async {
@@ -167,7 +182,7 @@ class _SpeakingChallengeScreenState
           ),
           const SizedBox(height: 12),
           Text(
-            '$_completedCount of 30 days completed',
+            '$_completedCount of ${SpeakingChallengeData.days.length} days completed',
             style: const TextStyle(color: Colors.white70),
           ),
           const SizedBox(height: 14),
@@ -187,7 +202,7 @@ class _SpeakingChallengeScreenState
             '${(_progress * 100).round()}% completed',
             style: const TextStyle(color: Colors.white70),
           ),
-          if (_completedCount == 30) ...[
+          if (_completedCount == SpeakingChallengeData.days.length) ...[
             const SizedBox(height: 14),
             const Text(
               'Congratulations! Challenge completed!',
@@ -209,14 +224,14 @@ class _SpeakingChallengeScreenState
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: completed ? const Color(0xFFEAF8F5) : Colors.white,
+        color: completed ? const Color(0xFFEAF8F5) : AppTheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: completed ? AppTheme.secondary : AppTheme.border,
         ),
       ),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
         onTap: () => _openDay(challenge),
         child: Padding(
           padding: const EdgeInsets.all(15),
@@ -309,12 +324,23 @@ class _ChallengeDetailsSheetState
   bool _isFinished = false;
   bool _isSaving = false;
   bool _isInitializing = false;
+  bool _progressRecorded = false;
+
+  int get _totalSeconds => widget.challenge.targetMinutes * 60;
+
+  int get _elapsedSeconds =>
+      (_totalSeconds - _remainingSeconds).clamp(0, _totalSeconds);
+
+  int get _wordCount {
+    final text = _recognizedText.trim();
+    return text.isEmpty ? 0 : text.split(RegExp(r'\s+')).length;
+  }
 
   @override
   void initState() {
     super.initState();
 
-    _remainingSeconds = widget.challenge.targetMinutes * 60;
+    _remainingSeconds = _totalSeconds;
     _completed = widget.initiallyCompleted;
 
     _initializeSpeech();
@@ -379,23 +405,17 @@ class _ChallengeDetailsSheetState
       return;
     }
 
-    // Keep the words from before a pause or microphone restart.
-    final earlierText = _recognizedText;
-
     try {
       await _speech.listen(
         onResult: (result) {
           if (!mounted) return;
 
           setState(() {
-            _recognizedText =
-                '$earlierText ${result.recognizedWords}'.trim();
+            _recognizedText = result.recognizedWords;
           });
         },
         listenOptions: stt.SpeechListenOptions(
-          listenFor: Duration(
-            seconds: widget.challenge.targetMinutes * 60,
-          ),
+          listenFor: Duration(seconds: _totalSeconds),
           pauseFor: const Duration(seconds: 5),
           partialResults: true,
           cancelOnError: true,
@@ -421,8 +441,12 @@ class _ChallengeDetailsSheetState
   }
 
   Future<void> _stopListening() async {
-    if (_speech.isListening) {
-      await _speech.stop();
+    try {
+      if (_speech.isListening) {
+        await _speech.stop();
+      }
+    } catch (e) {
+      debugPrint('Speech stop error: $e');
     }
 
     if (!mounted) return;
@@ -466,7 +490,7 @@ class _ChallengeDetailsSheetState
 
     final seconds = (difference.inMilliseconds / 1000)
         .ceil()
-        .clamp(0, widget.challenge.targetMinutes * 60)
+        .clamp(0, _totalSeconds)
         .toInt();
 
     if (seconds <= 0) {
@@ -521,12 +545,13 @@ class _ChallengeDetailsSheetState
     if (!mounted) return;
 
     setState(() {
-      _remainingSeconds = widget.challenge.targetMinutes * 60;
+      _remainingSeconds = _totalSeconds;
       _isRunning = false;
       _isFinished = false;
       _endTime = null;
       _recognizedText = '';
       _errorMessage = '';
+      _progressRecorded = false;
     });
   }
 
@@ -538,26 +563,21 @@ class _ChallengeDetailsSheetState
         '${remaining.toString().padLeft(2, '0')}';
   }
 
-  // Adds this session to speaking analytics, today's activities and streak.
   Future<void> _recordProgress() async {
-    final elapsedSeconds =
-        widget.challenge.targetMinutes * 60 - _remainingSeconds;
-    final text = _recognizedText.trim();
-    final wordCount =
-        text.isEmpty ? 0 : text.split(RegExp(r'\s+')).length;
+    if (_progressRecorded) return;
 
-    // Nothing to record if the timer was never used.
-    if (elapsedSeconds <= 0) return;
+    final elapsedSeconds = _elapsedSeconds;
 
-    try {
-      await ProgressService.recordSpeakingSession(
-        wordsSpoken: wordCount,
-        durationSeconds: elapsedSeconds,
-      );
-      await ProgressService.recordActivity();
-    } catch (e) {
-      debugPrint('Error recording challenge progress: $e');
-    }
+    if (elapsedSeconds <= 0 || _wordCount == 0) return;
+
+    await ProgressService.recordSpeakingSession(
+      wordsSpoken: _wordCount,
+      durationSeconds: elapsedSeconds,
+    );
+
+    await ProgressService.recordActivity();
+
+    _progressRecorded = true;
   }
 
   Future<void> _toggleCompletion() async {
@@ -570,19 +590,27 @@ class _ChallengeDetailsSheetState
     final wasCompleted = _completed;
 
     try {
-      await widget.onToggleCompletion(widget.challenge.day);
+      if (!wasCompleted) {
+        await _recordProgress();
+      }
 
-      if (!wasCompleted) await _recordProgress();
+      await widget.onToggleCompletion(widget.challenge.day);
 
       if (!mounted) return;
 
       Navigator.of(context).pop();
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
 
       setState(() {
         _isSaving = false;
       });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save challenge progress.'),
+        ),
+      );
     }
   }
 
@@ -625,7 +653,6 @@ class _ChallengeDetailsSheetState
                 ),
               ),
               const SizedBox(height: 24),
-
               Text(
                 'DAY ${widget.challenge.day}',
                 style: const TextStyle(
@@ -635,7 +662,6 @@ class _ChallengeDetailsSheetState
                 ),
               ),
               const SizedBox(height: 8),
-
               Text(
                 widget.challenge.title,
                 style: const TextStyle(
@@ -645,7 +671,6 @@ class _ChallengeDetailsSheetState
                 ),
               ),
               const SizedBox(height: 12),
-
               Text(
                 widget.challenge.instruction,
                 style: const TextStyle(
@@ -654,7 +679,6 @@ class _ChallengeDetailsSheetState
                   color: AppTheme.textSecondary,
                 ),
               ),
-
               const SizedBox(height: 24),
 
               // SPEAKING TIMER
@@ -675,7 +699,6 @@ class _ChallengeDetailsSheetState
                       ),
                     ),
                     const SizedBox(height: 12),
-
                     Text(
                       _formatTime(_remainingSeconds),
                       style: const TextStyle(
@@ -684,9 +707,7 @@ class _ChallengeDetailsSheetState
                         color: AppTheme.primary,
                       ),
                     ),
-
                     const SizedBox(height: 16),
-
                     Wrap(
                       alignment: WrapAlignment.center,
                       spacing: 10,
@@ -695,7 +716,7 @@ class _ChallengeDetailsSheetState
                         ElevatedButton.icon(
                           onPressed: _isFinished ? null : _startTimer,
                           icon: const Icon(Icons.play_arrow),
-                          label: const Text('Start'),
+                          label: const Text('Start / Resume'),
                         ),
                         OutlinedButton.icon(
                           onPressed: _isRunning ? _pauseTimer : null,
@@ -709,7 +730,6 @@ class _ChallengeDetailsSheetState
                         ),
                       ],
                     ),
-
                     if (_isFinished) ...[
                       const SizedBox(height: 12),
                       const Text(
@@ -720,6 +740,14 @@ class _ChallengeDetailsSheetState
                         ),
                       ),
                     ],
+                    const SizedBox(height: 8),
+                    Text(
+                      'Elapsed: ${_formatTime(_elapsedSeconds)}',
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -784,7 +812,7 @@ class _ChallengeDetailsSheetState
 
               const SizedBox(height: 24),
 
-              // SPEECH TRANSCRIPT
+              // TRANSCRIPT
               const Text(
                 'Your Speech Transcript',
                 style: TextStyle(
@@ -794,7 +822,6 @@ class _ChallengeDetailsSheetState
                 ),
               ),
               const SizedBox(height: 10),
-
               Container(
                 width: double.infinity,
                 constraints: const BoxConstraints(minHeight: 120),
@@ -815,17 +842,14 @@ class _ChallengeDetailsSheetState
                   ),
                 ),
               ),
-
               const SizedBox(height: 10),
-
               Text(
-                'Words detected: ${_recognizedText.trim().isEmpty ? 0 : _recognizedText.trim().split(RegExp(r'\s+')).length}',
+                'Words detected: $_wordCount',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: AppTheme.secondary,
                 ),
               ),
-
               const SizedBox(height: 24),
 
               // COMPLETION BUTTON
@@ -851,11 +875,9 @@ class _ChallengeDetailsSheetState
                   ),
                 ),
               ),
-
               const SizedBox(height: 12),
-
               const Text(
-                'Completion is currently self-reported. '
+                'Challenge completion is self-reported. '
                 'The timer and transcript do not independently verify '
                 'speaking quality.',
                 textAlign: TextAlign.center,

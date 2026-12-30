@@ -11,7 +11,6 @@ import 'services/notification_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize the notification service before launching FluentUp.
   try {
     await NotificationService.initialize();
     debugPrint('Notification service initialized successfully.');
@@ -92,7 +91,6 @@ class _FluentUpAppState extends State<FluentUpApp> {
     });
   }
 
-  // Updates preferences from the Settings screen.
   Future<void> updatePreferences(
     UserPreferences userPreferences,
   ) async {
@@ -142,5 +140,3 @@ class _FluentUpAppState extends State<FluentUpApp> {
     );
   }
 }
-
-
