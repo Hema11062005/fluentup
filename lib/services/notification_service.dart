@@ -1,4 +1,3 @@
-
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -14,19 +13,32 @@ class NotificationService {
   static const String _hourKey = 'notification_hour';
   static const String _minuteKey = 'notification_minute';
 
+  // Android notification settings
   static const AndroidNotificationDetails _androidDetails =
       AndroidNotificationDetails(
-    'fluentup_daily_reminders',
-    'Daily Learning Reminders',
-    channelDescription: 'Reminders to practise English every day.',
-    importance: Importance.high,
-    priority: Priority.high,
-    playSound: true,
+        'fluentup_daily_reminders',
+        'Daily Learning Reminders',
+        channelDescription: 'Reminders to practise English every day.',
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+      );
+
+  // iOS notification settings
+  static const DarwinNotificationDetails _iosDetails =
+      DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      );
+
+  // Shared notification settings
+  static const NotificationDetails _notificationDetails = NotificationDetails(
+    android: _androidDetails,
+    iOS: _iosDetails,
   );
 
-  static const NotificationDetails _notificationDetails =
-      NotificationDetails(android: _androidDetails);
-
+  // Initialize notifications for Android and iOS
   static Future<void> initialize() async {
     tz.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
@@ -34,25 +46,54 @@ class NotificationService {
     const AndroidInitializationSettings androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
 
-    const InitializationSettings settings =
-        InitializationSettings(android: androidSettings);
+    const DarwinInitializationSettings iosSettings =
+        DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        );
+
+    const InitializationSettings settings = InitializationSettings(
+      android: androidSettings,
+      iOS: iosSettings,
+    );
 
     await _notifications.initialize(settings: settings);
   }
 
+  // Request notification permission on Android and iOS
   static Future<bool> requestPermission() async {
-    final AndroidFlutterLocalNotificationsPlugin? androidPlugin =
-        _notifications.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    final AndroidFlutterLocalNotificationsPlugin? androidPlugin = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
 
-    if (androidPlugin == null) return false;
+    if (androidPlugin != null) {
+      final bool? granted = await androidPlugin
+          .requestNotificationsPermission();
 
-    final bool? granted =
-        await androidPlugin.requestNotificationsPermission();
+      return granted ?? false;
+    }
 
-    return granted ?? false;
+    final IOSFlutterLocalNotificationsPlugin? iosPlugin = _notifications
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+
+    if (iosPlugin != null) {
+      final bool? granted = await iosPlugin.requestPermissions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
+      return granted ?? false;
+    }
+
+    return false;
   }
 
+  // Get the saved reminder time
   static Future<({int hour, int minute})> getReminderTime() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -62,6 +103,7 @@ class NotificationService {
     );
   }
 
+  // Save reminder time
   static Future<void> setReminderTime({
     required int hour,
     required int minute,
@@ -78,6 +120,7 @@ class NotificationService {
     }
   }
 
+  // Schedule daily reminder
   static Future<void> scheduleDailyReminder() async {
     final reminderTime = await getReminderTime();
     final now = tz.TZDateTime.now(tz.local);
@@ -106,10 +149,12 @@ class NotificationService {
     );
   }
 
+  // Cancel daily reminder
   static Future<void> cancelDailyReminder() async {
     await _notifications.cancel(id: _dailyReminderId);
   }
 
+  // Enable or disable notifications
   static Future<void> setNotificationsEnabled(bool enabled) async {
     if (enabled) {
       final bool permissionGranted = await requestPermission();
