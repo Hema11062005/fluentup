@@ -1,15 +1,21 @@
 
 import 'package:flutter/material.dart';
 
+import '../ai_interactor/ai_interactor_screen.dart';
+import '../settings/settings_screen.dart';
+
 import '../../core/theme/app_theme.dart';
 import '../../localization/app_strings.dart';
 import '../../models/user_preferences.dart';
 import '../../services/progress_service.dart';
+import '../../services/spaced_repetition_service.dart';
 
+import '../achievements/achievements_screen.dart';
+import '../analytics/speaking_analytics_screen.dart';
 import '../dictionary/dictionary_screen.dart';
+import '../practice/daily_review_screen.dart';
 import '../practice/flashcard_screen.dart';
 import '../practice/quiz_screen.dart';
-
 import '../practice/pronunciation_practice_screen.dart';
 import '../practice/one_minute_speaking_screen.dart';
 import '../practice/sentence_practice_screen.dart';
@@ -19,11 +25,13 @@ import '../vocabulary/vocabulary_screen.dart';
 class HomeScreen extends StatefulWidget {
   final UserPreferences preferences;
   final VoidCallback onChangePreferences;
+  final Future<void> Function(UserPreferences) onUpdatePreferences;
 
   const HomeScreen({
     super.key,
     required this.preferences,
     required this.onChangePreferences,
+    required this.onUpdatePreferences,
   });
 
   @override
@@ -34,6 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int selectedIndex = 0;
 
   late Future<ProgressSummary> _progressFuture;
+  late Future<int> _dueCountFuture;
 
   final List<String> navigationTitles = [
     'Home',
@@ -50,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _refreshProgress() {
     _progressFuture = ProgressService.getTodayProgress();
+    _dueCountFuture = SpacedRepetitionService.getDueCount();
   }
 
   void _selectTab(int index) {
@@ -62,6 +72,32 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  // Opens Settings and passes the current preferences.
+  Future<void> _openSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => SettingsScreen(
+          preferences: widget.preferences,
+          onSavePreferences: widget.onUpdatePreferences,
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    setState(_refreshProgress);
+  }
+
+  void _openAIInteractor() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AIInteractorScreen(),
+      ),
+    );
+  }
+
   Future<void> _openDictionary() async {
     await Navigator.push(
       context,
@@ -71,6 +107,19 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openDailyReview() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const DailyReviewScreen(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    setState(_refreshProgress);
   }
 
   Future<void> _openFlashcards() async {
@@ -85,6 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (!mounted) return;
+
     setState(_refreshProgress);
   }
 
@@ -100,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (!mounted) return;
+
     setState(_refreshProgress);
   }
 
@@ -115,6 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (!mounted) return;
+
     setState(_refreshProgress);
   }
 
@@ -130,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (!mounted) return;
+
     setState(_refreshProgress);
   }
 
@@ -145,6 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (!mounted) return;
+
     setState(_refreshProgress);
   }
 
@@ -155,6 +209,36 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context) => const SpeakingChallengeScreen(),
       ),
     );
+
+    if (!mounted) return;
+
+    setState(_refreshProgress);
+  }
+
+  Future<void> _openSpeakingAnalytics() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const SpeakingAnalyticsScreen(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    setState(_refreshProgress);
+  }
+
+  Future<void> _openAchievements() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AchievementsScreen(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    setState(_refreshProgress);
   }
 
   @override
@@ -178,6 +262,14 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Settings',
+            onPressed: _openSettings,
+            icon: const Icon(
+              Icons.settings_rounded,
+              color: AppTheme.secondary,
+            ),
+          ),
           if (selectedIndex == 0)
             Padding(
               padding: const EdgeInsets.only(right: 16),
@@ -255,10 +347,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 24),
+
           _buildLanguageCard(language),
+
           const SizedBox(height: 22),
+
           _buildGoalCard(),
+
           const SizedBox(height: 26),
+
           const Text(
             'Continue Learning',
             style: TextStyle(
@@ -267,35 +364,174 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppTheme.primary,
             ),
           ),
+
           const SizedBox(height: 14),
+
+          _buildDailyReviewCard(),
+
           _buildFeatureCard(
             icon: Icons.menu_book_rounded,
             title: 'Daily Vocabulary',
             description: 'Learn 10 useful English words every day.',
             onTap: () => _selectTab(1),
           ),
+
           _buildFeatureCard(
             icon: Icons.style_rounded,
             title: 'Vocabulary Flashcards',
             description: 'Revise words and test your memory.',
             onTap: _openFlashcards,
           ),
+
           _buildFeatureCard(
             icon: Icons.search_rounded,
             title: 'English Dictionary',
-            description: 'Search word meanings, examples and synonyms.',
+            description:
+                'Search word meanings, examples and synonyms.',
             onTap: _openDictionary,
           ),
+
           _buildFeatureCard(
             icon: Icons.record_voice_over_rounded,
             title: 'Speaking Practice',
-            description: 'Improve your pronunciation and fluency.',
+            description:
+                'Improve your pronunciation and fluency.',
             onTap: () => _selectTab(2),
           ),
+
+          _buildFeatureCard(
+            icon: Icons.smart_toy_rounded,
+            title: 'AI Interactor',
+            description:
+                'Chat with AI and improve your English communication.',
+            onTap: _openAIInteractor,
+          ),
+
+          _buildFeatureCard(
+            icon: Icons.analytics_rounded,
+            title: 'Speaking Analytics',
+            description:
+                'Track your speaking sessions, words and progress.',
+            onTap: _openSpeakingAnalytics,
+          ),
+
+          _buildFeatureCard(
+            icon: Icons.emoji_events_rounded,
+            title: 'Achievements & Badges',
+            description:
+                'Unlock badges and celebrate your English learning milestones.',
+            onTap: _openAchievements,
+          ),
+
           const SizedBox(height: 20),
+
           _buildChallengeCard(),
         ],
       ),
+    );
+  }
+
+  Widget _buildDailyReviewCard() {
+    return FutureBuilder<int>(
+      future: _dueCountFuture,
+      builder: (context, snapshot) {
+        final dueCount = snapshot.data ?? 0;
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: InkWell(
+            onTap: _openDailyReview,
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.all(17),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: AppTheme.secondary.withValues(
+                        alpha: 0.12,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.event_repeat_rounded,
+                      color: AppTheme.secondary,
+                      size: 27,
+                    ),
+                  ),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Daily Review',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: AppTheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          snapshot.connectionState ==
+                                  ConnectionState.waiting
+                              ? 'Checking your review schedule...'
+                              : dueCount > 0
+                                  ? '$dueCount words are ready for revision.'
+                                  : 'No words due. You are all caught up!',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (snapshot.connectionState !=
+                      ConnectionState.waiting)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: dueCount > 0
+                            ? AppTheme.secondary
+                            : AppTheme.border,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '$dueCount',
+                        style: TextStyle(
+                          color: dueCount > 0
+                              ? Colors.white
+                              : AppTheme.primary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 17,
+                    color: AppTheme.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -411,7 +647,8 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
                       'Daily Learning Goal',
@@ -557,7 +794,8 @@ class _HomeScreenState extends State<HomeScreen> {
               Container(
                 padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
-                  color: AppTheme.secondary.withValues(alpha: 0.12),
+                  color:
+                      AppTheme.secondary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
@@ -689,47 +927,67 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 24),
+
           _buildFeatureCard(
             icon: Icons.style_rounded,
             title: 'Vocabulary Flashcards',
             description: 'Reveal meanings and test your memory.',
             onTap: _openFlashcards,
           ),
+
+          _buildFeatureCard(
+            icon: Icons.event_repeat_rounded,
+            title: 'Daily Review',
+            description:
+                'Revise vocabulary that is due according to your learning schedule.',
+            onTap: _openDailyReview,
+          ),
+
           _buildFeatureCard(
             icon: Icons.record_voice_over_rounded,
             title: 'Pronunciation Practice',
-            description: 'Listen to English words and practise speaking.',
+            description:
+                'Listen to English words and practise speaking.',
             onTap: _openPronunciationPractice,
           ),
+
           _buildFeatureCard(
             icon: Icons.quiz_rounded,
             title: 'Daily Vocabulary Quiz',
             description: 'Test your knowledge with quick questions.',
             onTap: _openQuiz,
           ),
+
           _buildFeatureCard(
             icon: Icons.edit_note_rounded,
             title: 'Sentence Making',
-            description: 'Create sentences using new English words.',
+            description:
+                'Create sentences using new English words.',
             onTap: _openSentencePractice,
           ),
+
           _buildFeatureCard(
             icon: Icons.mic_rounded,
             title: 'One-Minute Speaking',
-            description: 'Practise speaking on everyday topics.',
+            description:
+                'Practise speaking on everyday topics.',
             onTap: _openOneMinuteSpeaking,
           ),
+
           _buildFeatureCard(
             icon: Icons.emoji_events_rounded,
             title: '30-Day Speaking Challenge',
-            description: 'Complete daily speaking tasks for 30 days.',
+            description:
+                'Complete daily speaking tasks for 30 days.',
             onTap: _openSpeakingChallenge,
           ),
+
           _buildFeatureCard(
             icon: Icons.smart_toy_rounded,
-            title: 'AI Speaking Coach',
-            description: 'Practise real-life English conversations.',
-            onTap: () => _showComingSoon('AI Speaking Coach'),
+            title: 'AI Interactor',
+            description:
+                'Practise daily conversations, interviews and workplace English with AI.',
+            onTap: _openAIInteractor,
           ),
         ],
       ),
@@ -741,9 +999,10 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.preferences.languageCode,
     );
 
-    final level = widget.preferences.learningMode == 'beginner'
-        ? 'Beginner'
-        : 'Advanced';
+    final level =
+        widget.preferences.learningMode == 'beginner'
+            ? 'Beginner'
+            : 'Advanced';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -792,9 +1051,9 @@ class _HomeScreenState extends State<HomeScreen> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: widget.onChangePreferences,
+              onPressed: _openSettings,
               icon: const Icon(Icons.settings_rounded),
-              label: const Text('Change Preferences'),
+              label: const Text('Settings'),
             ),
           ),
         ],
@@ -836,11 +1095,19 @@ class _HomeScreenState extends State<HomeScreen> {
   void _showComingSoon(String feature) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$feature is coming in a future update.'),
+        content: Text(
+          '$feature is coming in a future update.',
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 }
+
+
+
+
+
+
 
 

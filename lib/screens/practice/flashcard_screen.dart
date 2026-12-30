@@ -5,6 +5,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/vocabulary/vocabulary_word.dart';
 import '../../services/daily_vocabulary_service.dart';
+import '../../services/progress_service.dart';
 
 class FlashcardScreen extends StatefulWidget {
   final String languageCode;
@@ -31,6 +32,8 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
 
   bool isRevealed = false;
   bool isLoading = true;
+  bool isSavingReview = false;
+
   String? errorMessage;
 
   final Set<int> answeredIds = {};
@@ -83,6 +86,7 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
     learnedCount = 0;
     practiceCount = 0;
     isRevealed = false;
+    isSavingReview = false;
     answeredIds.clear();
     words = [];
   }
@@ -98,33 +102,66 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
     await flutterTts.speak(currentWord.word);
   }
 
-  void markAnswer(bool learned) {
-    if (words.isEmpty) return;
+  // SAVE FLASHCARD REVIEW AND UPDATE PROGRESS
+
+  Future<void> markAnswer(bool learned) async {
+    if (words.isEmpty || isSavingReview) return;
 
     final wordId = currentWord.id;
 
     if (answeredIds.contains(wordId)) return;
 
     setState(() {
-      answeredIds.add(wordId);
-
-      if (learned) {
-        learnedCount++;
-      } else {
-        practiceCount++;
-      }
-
-      if (currentIndex < words.length - 1) {
-        currentIndex++;
-        isRevealed = false;
-      }
+      isSavingReview = true;
     });
+
+    try {
+      await ProgressService.recordVocabularyReview(
+        wordId: wordId,
+        remembered: learned,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        answeredIds.add(wordId);
+
+        if (learned) {
+          learnedCount++;
+        } else {
+          practiceCount++;
+        }
+
+        if (currentIndex < words.length - 1) {
+          currentIndex++;
+          isRevealed = false;
+        }
+
+        isSavingReview = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        isSavingReview = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Unable to save your review. Please try again.',
+          ),
+        ),
+      );
+    }
   }
 
   void restartFlashcards() {
     setState(() {
       _resetSession();
     });
+
+    _loadDailyWords();
   }
 
   @override
@@ -186,7 +223,9 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
 
     if (words.isEmpty) {
       return const Center(
-        child: Text('No flashcards available for this level.'),
+        child: Text(
+          'No flashcards available for this level.',
+        ),
       );
     }
 
@@ -252,6 +291,8 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
         Expanded(
           child: GestureDetector(
             onTap: () {
+              if (isSavingReview) return;
+
               setState(() {
                 isRevealed = !isRevealed;
               });
@@ -302,18 +343,30 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () => markAnswer(false),
+                  onPressed: isSavingReview
+                      ? null
+                      : () => markAnswer(false),
                   child: const Text('Need Practice'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () => markAnswer(true),
+                  onPressed: isSavingReview
+                      ? null
+                      : () => markAnswer(true),
                   child: const Text('Got It'),
                 ),
               ),
             ],
+          ),
+
+        if (isSavingReview)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Center(
+              child: Text('Saving review...'),
+            ),
           ),
 
         const SizedBox(height: 16),
@@ -496,3 +549,4 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
     );
   }
 }
+

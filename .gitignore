@@ -55,3 +55,7 @@ app.*.map.json
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Android release signing keys
+*.jks
+*.keystore

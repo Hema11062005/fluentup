@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class AppTheme {
@@ -10,10 +11,16 @@ class AppTheme {
   static const Color textSecondary = Color(0xFF64748B);
   static const Color border = Color(0xFFE2E8F0);
 
+  // Backward-compatible color aliases
+  static const Color primaryColor = primary;
+  static const Color backgroundColor = background;
+  static const Color card = surface;
+
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: background,
+
       colorScheme: ColorScheme.fromSeed(
         seedColor: primary,
         primary: primary,
@@ -47,7 +54,10 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
 
@@ -68,7 +78,10 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: secondary, width: 1.5),
+          borderSide: const BorderSide(
+            color: secondary,
+            width: 1.5,
+          ),
         ),
       ),
 
@@ -88,8 +101,14 @@ class AppTheme {
           fontWeight: FontWeight.w700,
           color: textPrimary,
         ),
-        bodyLarge: TextStyle(fontSize: 16, color: textPrimary),
-        bodyMedium: TextStyle(fontSize: 14, color: textSecondary),
+        bodyLarge: TextStyle(
+          fontSize: 16,
+          color: textPrimary,
+        ),
+        bodyMedium: TextStyle(
+          fontSize: 14,
+          color: textSecondary,
+        ),
       ),
     );
   }

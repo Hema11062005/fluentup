@@ -33,6 +33,7 @@ class _QuizScreenState extends State<QuizScreen> {
   bool answered = false;
   bool isLoading = true;
   bool activityRecorded = false;
+  bool isRecordingAnswer = false;
 
   String? errorMessage;
 
@@ -48,17 +49,20 @@ class _QuizScreenState extends State<QuizScreen> {
   void didUpdateWidget(covariant QuizScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.learningMode != widget.learningMode) {
+    if (oldWidget.learningMode != widget.learningMode ||
+        oldWidget.languageCode != widget.languageCode) {
       _resetQuiz();
       _loadDailyQuiz();
     }
   }
 
   Future<void> _loadDailyQuiz() async {
-    setState(() {
-      isLoading = true;
-      errorMessage = null;
-    });
+    if (mounted) {
+      setState(() {
+        isLoading = true;
+        errorMessage = null;
+      });
+    }
 
     try {
       final dailyWords = await DailyVocabularyService.getDailyWords(
@@ -113,22 +117,44 @@ class _QuizScreenState extends State<QuizScreen> {
 
     selectedAnswer = null;
     answered = false;
+    isRecordingAnswer = false;
   }
 
-  void _selectAnswer(int index) {
-    if (answered) return;
+  Future<void> _selectAnswer(int index) async {
+    if (answered || isRecordingAnswer) return;
+
+    final isCorrect = currentOptions[index] == currentWord.meaning;
+    final wordId = currentWord.id;
 
     setState(() {
       selectedAnswer = index;
       answered = true;
+      isRecordingAnswer = true;
 
-      if (currentOptions[index] == currentWord.meaning) {
+      if (isCorrect) {
         score++;
       }
     });
+
+    try {
+      await ProgressService.recordVocabularyReview(
+        wordId: wordId,
+        remembered: isCorrect,
+      );
+    } catch (error) {
+      debugPrint('Unable to record quiz vocabulary review: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isRecordingAnswer = false;
+        });
+      }
+    }
   }
 
-  void _nextQuestion() {
+  Future<void> _nextQuestion() async {
+    if (isRecordingAnswer) return;
+
     if (currentQuestion < questions.length - 1) {
       setState(() {
         currentQuestion++;
@@ -139,7 +165,7 @@ class _QuizScreenState extends State<QuizScreen> {
         currentQuestion = questions.length;
       });
 
-      _recordQuizCompletion();
+      await _recordQuizCompletion();
     }
   }
 
@@ -162,6 +188,7 @@ class _QuizScreenState extends State<QuizScreen> {
     selectedAnswer = null;
     answered = false;
     activityRecorded = false;
+    isRecordingAnswer = false;
     currentOptions = [];
   }
 
@@ -174,6 +201,7 @@ class _QuizScreenState extends State<QuizScreen> {
       selectedAnswer = null;
       answered = false;
       activityRecorded = false;
+      isRecordingAnswer = false;
 
       _prepareOptions();
     });
@@ -272,7 +300,6 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
           ),
           const SizedBox(height: 24),
-
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -292,7 +319,6 @@ class _QuizScreenState extends State<QuizScreen> {
             ],
           ),
           const SizedBox(height: 12),
-
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: LinearProgressIndicator(
@@ -302,18 +328,14 @@ class _QuizScreenState extends State<QuizScreen> {
               color: AppTheme.secondary,
             ),
           ),
-
           const SizedBox(height: 28),
-
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: AppTheme.border,
-              ),
+              border: Border.all(color: AppTheme.border),
             ),
             child: Column(
               children: [
@@ -346,9 +368,7 @@ class _QuizScreenState extends State<QuizScreen> {
               ],
             ),
           ),
-
           const SizedBox(height: 24),
-
           const Text(
             'Select your answer',
             style: TextStyle(
@@ -358,12 +378,10 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
           ),
           const SizedBox(height: 12),
-
           ...List.generate(
             currentOptions.length,
             (index) => _buildOption(index),
           ),
-
           if (answered) ...[
             const SizedBox(height: 8),
             _buildFeedback(),
@@ -371,12 +389,21 @@ class _QuizScreenState extends State<QuizScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _nextQuestion,
-                child: Text(
-                  currentQuestion == questions.length - 1
-                      ? 'View Results'
-                      : 'Next Question',
-                ),
+                onPressed: isRecordingAnswer ? null : _nextQuestion,
+                child: isRecordingAnswer
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        currentQuestion == questions.length - 1
+                            ? 'View Results'
+                            : 'Next Question',
+                      ),
               ),
             ),
           ],
@@ -387,17 +414,14 @@ class _QuizScreenState extends State<QuizScreen> {
 
   Widget _buildOption(int index) {
     final isSelected = selectedAnswer == index;
-
-    final isCorrect =
-        currentOptions[index] == currentWord.meaning;
+    final isCorrect = currentOptions[index] == currentWord.meaning;
 
     Color borderColor = AppTheme.border;
     Color backgroundColor = Colors.white;
 
     if (answered && isCorrect) {
       borderColor = AppTheme.secondary;
-      backgroundColor =
-          AppTheme.secondary.withValues(alpha: 0.09);
+      backgroundColor = AppTheme.secondary.withValues(alpha: 0.09);
     } else if (answered && isSelected && !isCorrect) {
       borderColor = Colors.red;
       backgroundColor = Colors.red.withValues(alpha: 0.06);
@@ -484,9 +508,7 @@ class _QuizScreenState extends State<QuizScreen> {
             isCorrect ? 'Correct Answer!' : 'Not Quite!',
             style: TextStyle(
               fontWeight: FontWeight.bold,
-              color: isCorrect
-                  ? AppTheme.secondary
-                  : Colors.orange,
+              color: isCorrect ? AppTheme.secondary : Colors.orange,
             ),
           ),
           const SizedBox(height: 6),
@@ -511,8 +533,7 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildResultScreen() {
-    final percentage =
-        (score / questions.length * 100).round();
+    final percentage = (score / questions.length * 100).round();
 
     String message;
 

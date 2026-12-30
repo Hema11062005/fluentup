@@ -45,7 +45,6 @@ class DailyVocabularyService {
       return [];
     }
 
-    // Return today's saved selection if it already exists.
     final savedAssignment = prefs.getStringList(
       _assignmentKey(normalizedLevel, today),
     );
@@ -78,7 +77,6 @@ class DailyVocabularyService {
         ) ??
         0;
 
-    // Create a new shuffled cycle if necessary.
     if (wordOrder == null ||
         wordOrder.length != allIds.length ||
         !allIds.toSet().containsAll(wordOrder) ||
@@ -94,7 +92,6 @@ class DailyVocabularyService {
       );
     }
 
-    // Select up to 10 unused words from this cycle.
     final remainingWords = wordOrder.length - cursor;
 
     final selectionCount = min(
@@ -107,13 +104,11 @@ class DailyVocabularyService {
       cursor + selectionCount,
     );
 
-    // Save the updated cursor for the next day.
     await prefs.setInt(
       _cursorKey(normalizedLevel),
       cursor + selectionCount,
     );
 
-    // Save today's assignment.
     await prefs.setStringList(
       _assignmentKey(normalizedLevel, today),
       selectedIds,
@@ -121,6 +116,17 @@ class DailyVocabularyService {
 
     return selectedIds
         .map((id) => VocabularyData.getWordById(int.parse(id)))
+        .whereType<VocabularyWord>()
+        .toList();
+  }
+
+  // Retrieve vocabulary words using their IDs.
+  // Used by the Spaced Repetition System.
+  static List<VocabularyWord> getWordsByIds(
+    List<int> wordIds,
+  ) {
+    return wordIds
+        .map((id) => VocabularyData.getWordById(id))
         .whereType<VocabularyWord>()
         .toList();
   }

@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,6 +5,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../../core/theme/app_theme.dart';
 import '../../data/speaking_challenge_data.dart';
+import '../../services/progress_service.dart';
 import '../../services/speaking_challenge_service.dart';
 
 class SpeakingChallengeScreen extends StatefulWidget {
@@ -379,13 +379,17 @@ class _ChallengeDetailsSheetState
       return;
     }
 
+    // Keep the words from before a pause or microphone restart.
+    final earlierText = _recognizedText;
+
     try {
       await _speech.listen(
         onResult: (result) {
           if (!mounted) return;
 
           setState(() {
-            _recognizedText = result.recognizedWords;
+            _recognizedText =
+                '$earlierText ${result.recognizedWords}'.trim();
           });
         },
         listenOptions: stt.SpeechListenOptions(
@@ -534,6 +538,28 @@ class _ChallengeDetailsSheetState
         '${remaining.toString().padLeft(2, '0')}';
   }
 
+  // Adds this session to speaking analytics, today's activities and streak.
+  Future<void> _recordProgress() async {
+    final elapsedSeconds =
+        widget.challenge.targetMinutes * 60 - _remainingSeconds;
+    final text = _recognizedText.trim();
+    final wordCount =
+        text.isEmpty ? 0 : text.split(RegExp(r'\s+')).length;
+
+    // Nothing to record if the timer was never used.
+    if (elapsedSeconds <= 0) return;
+
+    try {
+      await ProgressService.recordSpeakingSession(
+        wordsSpoken: wordCount,
+        durationSeconds: elapsedSeconds,
+      );
+      await ProgressService.recordActivity();
+    } catch (e) {
+      debugPrint('Error recording challenge progress: $e');
+    }
+  }
+
   Future<void> _toggleCompletion() async {
     if (_isSaving) return;
 
@@ -541,8 +567,12 @@ class _ChallengeDetailsSheetState
       _isSaving = true;
     });
 
+    final wasCompleted = _completed;
+
     try {
       await widget.onToggleCompletion(widget.challenge.day);
+
+      if (!wasCompleted) await _recordProgress();
 
       if (!mounted) return;
 

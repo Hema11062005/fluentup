@@ -6,9 +6,19 @@ import 'core/theme/app_theme.dart';
 import 'models/user_preferences.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
+import 'services/notification_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize the notification service before launching FluentUp.
+  try {
+    await NotificationService.initialize();
+    debugPrint('Notification service initialized successfully.');
+  } catch (e) {
+    debugPrint('Notification initialization failed: $e');
+  }
+
   runApp(const FluentUpApp());
 }
 
@@ -24,7 +34,6 @@ class _FluentUpAppState extends State<FluentUpApp> {
   static const String _learningModeKey = 'fluentup_learning_mode';
 
   UserPreferences? preferences;
-
   bool isLoading = true;
 
   @override
@@ -32,8 +41,6 @@ class _FluentUpAppState extends State<FluentUpApp> {
     super.initState();
     _loadPreferences();
   }
-
-  // LOAD SAVED PREFERENCES
 
   Future<void> _loadPreferences() async {
     try {
@@ -59,39 +66,44 @@ class _FluentUpAppState extends State<FluentUpApp> {
     });
   }
 
-  // SAVE PREFERENCES
-
   Future<void> _savePreferences(
     UserPreferences userPreferences,
   ) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
+    final prefs = await SharedPreferences.getInstance();
 
-      await prefs.setString(
-        _languageKey,
-        userPreferences.languageCode,
-      );
+    await prefs.setString(
+      _languageKey,
+      userPreferences.languageCode,
+    );
 
-      await prefs.setString(
-        _learningModeKey,
-        userPreferences.learningMode,
-      );
-    } catch (e) {
-      debugPrint('Error saving preferences: $e');
-    }
+    await prefs.setString(
+      _learningModeKey,
+      userPreferences.learningMode,
+    );
   }
-
-  // COMPLETE ONBOARDING
 
   void completeOnboarding(UserPreferences userPreferences) {
     setState(() {
       preferences = userPreferences;
     });
 
-    _savePreferences(userPreferences);
+    _savePreferences(userPreferences).catchError((error) {
+      debugPrint('Error saving onboarding preferences: $error');
+    });
   }
 
-  // CHANGE PREFERENCES
+  // Updates preferences from the Settings screen.
+  Future<void> updatePreferences(
+    UserPreferences userPreferences,
+  ) async {
+    await _savePreferences(userPreferences);
+
+    if (!mounted) return;
+
+    setState(() {
+      preferences = userPreferences;
+    });
+  }
 
   void changePreferences() {
     Navigator.of(context).push(
@@ -125,7 +137,10 @@ class _FluentUpAppState extends State<FluentUpApp> {
               : HomeScreen(
                   preferences: preferences!,
                   onChangePreferences: changePreferences,
+                  onUpdatePreferences: updatePreferences,
                 ),
     );
   }
 }
+
+
