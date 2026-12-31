@@ -20,8 +20,19 @@ workflows:
           pod install
           cd ..
 
-      - name: Build unsigned IPA
+      - name: Build iOS archive
         script: flutter build ipa --release --no-codesign
+
+      - name: Package unsigned IPA
+        script: |
+          APP_PATH="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ios/ipa/Payload
+          cp -R "$APP_PATH" build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r FluentUp-Unsigned.ipa Payload
+          unzip -l FluentUp-Unsigned.ipa
 
     artifacts:
       - build/ios/ipa/*.ipa
+      - build/ios/archive/*.xcarchive
